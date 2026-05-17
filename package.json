@@ -1,0 +1,19 @@
+{
+  "name": "template-formatter-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Python mcp-use server for formatting DOCX drafts with templates.",
+  "scripts": {
+    "start": "python server.py",
+    "test": "python -m pytest tests",
+    "mcp:login": "mcp-use login",
+    "mcp:deploy": "mcp-use deploy --runtime python --name template-formatter --port 8000"
+  },
+  "dependencies": {
+    "docx": "^9.5.1"
+  },
+  "devDependencies": {
+    "@mcp-use/cli": "^3.2.0",
+    "@rolldown/binding-win32-x64-msvc": "^1.0.1"
+  }
+}

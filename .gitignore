@@ -1,0 +1,14 @@
+.venv/
+node_modules/
+__pycache__/
+.pytest_cache/
+.mcp-use/
+dist/
+work/
+*.docx
+.server.pid
+.env
+.env.local
+.claude/
+!examples/*.md
+!README.md
