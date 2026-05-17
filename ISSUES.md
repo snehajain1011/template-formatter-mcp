@@ -272,8 +272,55 @@ to use when opening the upstream issue/PR.
 - Added a polyglot `Dockerfile` at the repo root (`python:3.12-slim` +
   Node 20 from NodeSource + `pip install requirements.txt` +
   `npm install --omit=dev` + `CMD python server.py`) and a `.dockerignore`.
-- Open question (will be appended to ISSUES.md as #12 if it surfaces):
-  **does Manufact's auto-buildpack respect a root-level `Dockerfile`?**
-  The deploy CLI (`@mcp-use/cli/src/commands/deploy.ts`) only accepts
-  `runtime: "node" | "python"` — there is no `dockerfile` mode. If the
-  cloud silently ignores `Dockerfile`s, this should be loudly documented.
+
+### Attempt 2 — 2026-05-17 (Manufact dashboard, auto-buildpack with
+  custom Build command, root-level `Dockerfile` present)
+
+- Outcome: **build failed**.
+- The build log shows `[stage-1 1/5] FROM mirror.gcr.io/library/node:22-alpine`
+  again, same 5-stage pattern as Attempt 1. The committed `Dockerfile`
+  (which is `FROM python:3.12-slim` + NodeSource setup) was **never used**.
+- Step 4/5 (`npm install`) now passes — the Windows-pinned dep fix from
+  commit `d9af4e1` is good.
+- Step 5/5 ran the dashboard-set Build command:
+  ```
+  Running: pip install -r requirements.txt && npm install
+  /bin/sh: pip: not found
+  ```
+  i.e. Manufact ran the user-supplied build command **inside the
+  auto-detected Node alpine base image**, which has no Python.
+- Confirms issue #1 (single-runtime assumption) is enforced at the
+  build-pipeline level, and also surfaces issue #12 below.
+
+## 12. Manufact's auto-buildpack ignores a root-level `Dockerfile`
+
+- **Severity:** **major** — for any non-trivial server with system deps,
+  this is a hard blocker.
+- **Evidence:** Attempt 2 above. `Dockerfile` and `.dockerignore` are at
+  the repo root on `main` (commit `641c911`), yet the build output shows
+  Manufact's own auto-generated 5-stage Dockerfile with `node:22-alpine`
+  base. No mention of our `Dockerfile` anywhere in the build log; no
+  warning that it was found-and-ignored.
+- **Where:** Manufact's build pipeline (closed-source). The
+  `@mcp-use/cli/src/commands/deploy.ts` accepts only `runtime: "node" |
+  "python"` and there is no `dockerfile` flag. The web dashboard's
+  Build/Start command fields don't expose a "Use Dockerfile" toggle
+  either (verified visually as of 2026-05-17).
+- **What users expect:** Industry convention (Railway, Fly.io, Render,
+  Vercel, etc.) is "if a `Dockerfile` exists at the repo root, use it
+  for the build." Silently overriding with an internal buildpack is
+  surprising. Polyglot apps and apps needing system-level deps
+  (libcairo, ffmpeg, headless chromium, …) cannot be deployed at all
+  without this.
+- **Proposed fix on framework side:**
+  - Respect root-level `Dockerfile` by default. Or:
+  - Surface a clear toggle in the dashboard ("Build mode: Buildpack |
+    Dockerfile") and add a `--dockerfile` / `--build-mode=dockerfile`
+    flag to `mcp-use deploy`. Or at minimum:
+  - Emit a warning during build when a `Dockerfile` is detected but
+    being ignored — `info: Dockerfile detected at repo root but
+    Manufact deploys use the auto-buildpack; remove it to silence this
+    warning, or contact support to opt into Dockerfile mode.`
+- **Docs gap:** the public docs do not mention whether `Dockerfile`s
+  are supported. `@mcp-use/cli/CLAUDE.md`, `libraries/typescript/packages/cli/README.md`,
+  and `docs/python/server/running.mdx` are all silent on this.
