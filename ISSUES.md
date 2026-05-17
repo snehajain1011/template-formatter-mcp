@@ -190,13 +190,79 @@ to use when opening the upstream issue/PR.
     (https://manufact.com/cloud) which deploys on push without invoking the
     local CLI.
 
+## 10. Manufact's auto-buildpack picks Node when `package.json` is present,
+    ignoring `requirements.txt` even when the project is Python-primary
+
+- **Severity:** major (silent / surprising default)
+- **Evidence:** first Manufact dashboard deploy of this repo, 2026-05-17.
+  Build base image was `mirror.gcr.io/library/node:22-alpine`, and the
+  auto-generated build script ran `npm install` then `npm start`. No Python
+  toolchain was provisioned, despite `requirements.txt` existing at the root.
+- **Note:** the `@mcp-use/cli`'s `detectRuntime()` returns `python` for the
+  same project (it checks Python files first). So the dashboard's
+  auto-buildpack and the CLI's auto-detect disagree, and there's no
+  documented way to make them line up.
+- **Proposed fix on framework side:**
+  - Document explicitly which runtime gets picked when both `package.json`
+    and `requirements.txt`/`pyproject.toml` are present.
+  - Expose a runtime override in the dashboard "create server" form (or
+    surface it during the GitHub connect step).
+  - Long term: support a committed `mcp-use.json` manifest (see #3) that
+    pins `runtime`, `buildCommand`, `startCommand`, `port`.
+
+## 11. Build fails when `package.json` lists a platform-pinned native dep
+    as a direct dep — npm error is opaque to the user
+
+- **Severity:** minor (and partly a Codex/scaffolder issue, not strictly
+  mcp-use's bug — but it surfaces during an `mcp-use` deploy so it belongs
+  in the upstream issues list)
+- **Evidence:** same deploy as #10. The Codex-generated `package.json` had:
+  ```json
+  "devDependencies": {
+    "@mcp-use/cli": "^3.2.0",
+    "@rolldown/binding-win32-x64-msvc": "^1.0.1"
+  }
+  ```
+  `@rolldown/binding-win32-x64-msvc` is a Windows-only native binding that
+  rolldown's own `package.json` lists under `optionalDependencies`. When
+  Codex installed `@mcp-use/cli` on Windows it captured this binding into
+  the user's `package.json` as a direct dep. On `npm install` in
+  `node:22-alpine` the build failed with:
+  ```
+  npm error code EBADPLATFORM
+  npm error notsup Unsupported platform for @rolldown/binding-win32-x64-msvc@1.0.1:
+    wanted {"os":"win32","cpu":"x64"} (current: {"os":"linux","cpu":"x64"})
+  ```
+- **Why this hit us:** see issue #9 — `@mcp-use/cli` depends transitively on
+  rolldown via vite/tsup. Scaffolders that aren't careful will pin the host
+  platform's native binding into the project's lockfile or package.json.
+- **Proposed fix on framework side:**
+  - `@mcp-use/cli` should not encourage being installed as a project
+    `devDependency`; it's a global tool. The docs and `create-mcp-use-app`
+    template should run it via `npx @mcp-use/cli@latest …` from a `scripts`
+    block, not list it as a devDep.
+  - Or: ship `@mcp-use/cli` with its native deps bundled (`bun build` /
+    `pkg`) so the consumer never has rolldown/vite in their tree.
+  - The CLI should also detect this exact failure mode during `deploy`
+    pre-flight and warn the user.
+- **Fix in this repo:** removed `@rolldown/binding-win32-x64-msvc` from
+  `devDependencies` and deleted `package-lock.json` so Manufact's Linux
+  `npm install` regenerates it cleanly.
+
 ---
 
-## Initial deploy attempt — pending
+## Deploy attempt log
 
-Blocked on #9 (CLI cannot start). Will continue along one of:
-- upgrade Node locally and rerun `npx @mcp-use/cli deploy`, or
-- push to GitHub and trigger deploy from the Manufact dashboard.
+### Attempt 1 — 2026-05-17 (Manufact dashboard, auto-buildpack)
 
-Build logs, runtime errors, and Inspector behavior will be appended here once
-a deploy actually executes.
+- Outcome: **build failed** at `npm install` step.
+- Root cause: issue #11 (Windows-only native dep in `package.json`).
+- Surprise: issue #10 — runtime auto-detected as Node, not Python.
+- Fix applied locally: removed Windows-pinned dep, deleted lockfile,
+  re-pushed.
+- Next anticipated failure: even with `npm install` succeeding, the
+  Node base image has no Python interpreter, so `npm start`
+  (which is `python server.py` per our `package.json`) will fail with
+  `python: not found`. See #1 (single-runtime assumption) — we now have
+  a concrete confirmation that Manufact's managed builders are
+  single-runtime by default.
