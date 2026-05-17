@@ -266,3 +266,14 @@ to use when opening the upstream issue/PR.
   `python: not found`. See #1 (single-runtime assumption) — we now have
   a concrete confirmation that Manufact's managed builders are
   single-runtime by default.
+
+### Attempt 2 prep — 2026-05-17
+
+- Added a polyglot `Dockerfile` at the repo root (`python:3.12-slim` +
+  Node 20 from NodeSource + `pip install requirements.txt` +
+  `npm install --omit=dev` + `CMD python server.py`) and a `.dockerignore`.
+- Open question (will be appended to ISSUES.md as #12 if it surfaces):
+  **does Manufact's auto-buildpack respect a root-level `Dockerfile`?**
+  The deploy CLI (`@mcp-use/cli/src/commands/deploy.ts`) only accepts
+  `runtime: "node" | "python"` — there is no `dockerfile` mode. If the
+  cloud silently ignores `Dockerfile`s, this should be loudly documented.

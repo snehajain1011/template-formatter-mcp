@@ -1,0 +1,17 @@
+.git
+.gitignore
+.venv
+node_modules
+__pycache__
+.pytest_cache
+.claude
+.mcp-use
+work
+*.docx
+.server.pid
+.env
+.env.local
+tests
+examples
+ISSUES.md
+README.md
